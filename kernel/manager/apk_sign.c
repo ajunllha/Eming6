@@ -283,8 +283,9 @@ int ksu_debug_manager_appid = -1;
 static int set_expected_size(const char *val, const struct kernel_param *kp)
 {
     int rv = param_set_uint(val, kp);
-    ksu_set_manager_appid(ksu_debug_manager_appid);
-    pr_info("ksu_manager_appid set to %d\n", ksu_debug_manager_appid);
+    // Eming6: debug param must never crown a manager; only throne_tracker
+    // (exact own package + trusted signature) may set the manager appid.
+    pr_info("ksu_debug_manager_appid ignored: %d\n", ksu_debug_manager_appid);
     return rv;
 }
 
@@ -301,7 +302,7 @@ module_param_cb(ksu_debug_manager_appid, &expected_size_ops, &ksu_debug_manager_
 int get_pkg_from_apk_dir_path(char *pkg, const char *path)
 {
     int len = strlen(path);
-    if (len >= KSU_MAX_PACKAGE_NAME || len < 1)
+    if (len >= 384 || len < 1) // full apk dir path, not just package name
         return -1;
 
     const char *last_slash = strrchr(path, '/');

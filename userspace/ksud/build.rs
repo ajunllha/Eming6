@@ -233,9 +233,8 @@ fn main() {
             (0, "0.0.0".to_string())
         }
     };
-    if env::var("KSU_PACKAGE_NAME").is_err() {
-        println!("cargo:rustc-env=KSU_PACKAGE_NAME=com.eming6.c5uya83k");
-    }
+    // Eming6: only our own manager package, ignore env override
+    println!("cargo:rustc-env=KSU_PACKAGE_NAME=com.eming6.c5uya83k");
     println!("cargo:rustc-env=VERSION_CODE={code}");
     println!("cargo:rustc-env=VERSION_NAME={name}");
 

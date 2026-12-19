@@ -39,55 +39,39 @@ on:
 
 jobs:
   generate-key:
+    # Eming6: formal signing with the owner's own keystore from repo secrets.
+    # Kernel trust slot (EXPECTED_SIZE/HASH) is derived from this key, so the
+    # kernel only recognises com.eming6.c5uya83k signed with the owner's key.
+    # Fill KEYSTORE/KEYSTORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD in this repo's
+    # secrets (same values as the owner's other repo); build fails without them.
     runs-on: ubuntu-latest
     outputs:
       expected_size: ${{ steps.extract.outputs.expected_size }}
       expected_hash: ${{ steps.extract.outputs.expected_hash }}
-      keystore: ${{ steps.gen.outputs.keystore }}
-      keystore_password: ${{ steps.gen.outputs.keystore_password }}
-      key_password: ${{ steps.gen.outputs.key_password }}
     steps:
-      - name: Generate temporary keystore
-        id: gen
-        run: |
-          KEYSTORE_PASSWORD=$(openssl rand -hex 32)
-          KEY_PASSWORD=$(openssl rand -hex 32)
-          echo "keystore_password=$KEYSTORE_PASSWORD" >> $GITHUB_OUTPUT
-          echo "key_password=$KEY_PASSWORD" >> $GITHUB_OUTPUT
-
-          keytool -genkeypair \
-            -alias pr-key \
-            -keyalg RSA -keysize 2048 \
-            -validity 1 \
-            -storepass "$KEYSTORE_PASSWORD" \
-            -keypass "$KEY_PASSWORD" \
-            -dname "CN=KernelSU PR Build" \
-            -storetype JKS \
-            -keystore pr-key.jks
-
-          echo "keystore=$(base64 -w 0 pr-key.jks)" >> $GITHUB_OUTPUT
-
-      - name: Extract certificate hash and size
+      - name: Extract certificate hash and size from owner keystore
         id: extract
         env:
-          STORE_PASS: ${{ steps.gen.outputs.keystore_password }}
+          OWNER_KEYSTORE: ${{ secrets.KEYSTORE }}
+          OWNER_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          OWNER_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          OWNER_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          # Export DER certificate
+          if [ -z "$OWNER_KEYSTORE" ] || [ -z "$OWNER_KEYSTORE_PASSWORD" ] || [ -z "$OWNER_KEY_ALIAS" ] || [ -z "$OWNER_KEY_PASSWORD" ]; then
+            echo "::error::Missing owner signing secrets. Add KEYSTORE, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD to this repository's Actions secrets."
+            exit 1
+          fi
+          echo "$OWNER_KEYSTORE" | base64 -d > key.jks
           keytool -exportcert \
-            -alias pr-key \
-            -keystore pr-key.jks \
-            -storepass "$STORE_PASS" \
-            -file pr-cert.der
-
-          # Calculate size in hex
-          SIZE_DEC=$(stat -c%s pr-cert.der)
+            -alias "$OWNER_KEY_ALIAS" \
+            -keystore key.jks \
+            -storepass "$OWNER_KEYSTORE_PASSWORD" \
+            -file owner-cert.der
+          SIZE_DEC=$(stat -c%s owner-cert.der)
           SIZE_HEX=$(printf '0x%04x' "$SIZE_DEC")
           echo "expected_size=$SIZE_HEX" >> $GITHUB_OUTPUT
-
-          # Calculate SHA256 hash
-          HASH=$(sha256sum pr-cert.der | awk '{print $1}')
+          HASH=$(sha256sum owner-cert.der | awk '{print $1}')
           echo "expected_hash=$HASH" >> $GITHUB_OUTPUT
-
           echo "Certificate size: $SIZE_HEX ($SIZE_DEC bytes)"
           echo "Certificate hash: $HASH"
 
@@ -155,7 +139,7 @@ jobs:
         run: sh scripts/restore-binaries.sh
 
       - name: Write key
-        if: false # Eming6: no repo secrets, temp key below
+        # Eming6: owner formal key from repo secrets
         run: |
           if [ ! -z "${{ secrets.KEYSTORE }}" ]; then
             {
@@ -166,20 +150,6 @@ jobs:
             } >> gradle.properties
             echo "${{ secrets.KEYSTORE }}" | base64 -d > key.jks
           fi
-
-      - name: Write PR key
-        env:
-          PR_KEYSTORE: ${{ needs.generate-key.outputs.keystore }}
-          PR_KEYSTORE_PASSWORD: ${{ needs.generate-key.outputs.keystore_password }}
-          PR_KEY_PASSWORD: ${{ needs.generate-key.outputs.key_password }}
-        run: |
-          echo "$PR_KEYSTORE" | base64 -d > pr-key.jks
-          {
-            echo KEYSTORE_PASSWORD="$PR_KEYSTORE_PASSWORD"
-            echo KEY_ALIAS='pr-key'
-            echo KEY_PASSWORD="$PR_KEY_PASSWORD"
-            echo KEYSTORE_FILE='pr-key.jks'
-          } >> gradle.properties
 
       - name: Setup Java
         uses: actions/setup-java@v6
@@ -192,11 +162,7 @@ jobs:
 
       - name: Build with Gradle
         run: |
-          if true; then # Eming6 temp signing
-            ./gradlew clean assembleRelease -PIS_PR_BUILD=true
-          else
-            ./gradlew clean assembleRelease
-          fi
+          ./gradlew clean assembleRelease
 
       - name: Upload build artifact
         if: ${{ github.event_name == 'pull_request' || (github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')) || github.ref_type == 'tag' }}
@@ -281,28 +247,18 @@ jobs:
       - name: Prepare signing inputs
         if: ${{ github.event_name == 'pull_request' || (github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')) || github.ref_type == 'tag' }}
         env:
-          PR_KEYSTORE: ${{ needs.generate-key.outputs.keystore }}
-          PR_KEYSTORE_PASSWORD: ${{ needs.generate-key.outputs.keystore_password }}
-          PR_KEY_PASSWORD: ${{ needs.generate-key.outputs.key_password }}
           PROD_KEYSTORE: ${{ secrets.KEYSTORE }}
           PROD_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           PROD_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           PROD_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if true; then # Eming6 temp signing
-            echo "$PR_KEYSTORE" | base64 -d > pr-key.jks
-            echo "SIGN_KEYSTORE_FILE=pr-key.jks" >> $GITHUB_ENV
-            echo "SIGN_KEY_ALIAS=pr-key" >> $GITHUB_ENV
-            echo "SIGN_KEYSTORE_PASSWORD=$PR_KEYSTORE_PASSWORD" >> $GITHUB_ENV
-            echo "SIGN_KEY_PASSWORD=$PR_KEY_PASSWORD" >> $GITHUB_ENV
-          else
-            test -n "$PROD_KEYSTORE"
-            echo "$PROD_KEYSTORE" | base64 -d > key.jks
-            echo "SIGN_KEYSTORE_FILE=key.jks" >> $GITHUB_ENV
-            echo "SIGN_KEY_ALIAS=$PROD_KEY_ALIAS" >> $GITHUB_ENV
-            echo "SIGN_KEYSTORE_PASSWORD=$PROD_KEYSTORE_PASSWORD" >> $GITHUB_ENV
-            echo "SIGN_KEY_PASSWORD=$PROD_KEY_PASSWORD" >> $GITHUB_ENV
-          fi
+          test -n "$PROD_KEYSTORE" || { echo "::error::Missing KEYSTORE secret"; exit 1; }
+          test -n "$PROD_KEY_ALIAS" || { echo "::error::Missing KEY_ALIAS secret"; exit 1; }
+          echo "$PROD_KEYSTORE" | base64 -d > key.jks
+          echo "SIGN_KEYSTORE_FILE=key.jks" >> $GITHUB_ENV
+          echo "SIGN_KEY_ALIAS=$PROD_KEY_ALIAS" >> $GITHUB_ENV
+          echo "SIGN_KEYSTORE_PASSWORD=$PROD_KEYSTORE_PASSWORD" >> $GITHUB_ENV
+          echo "SIGN_KEY_PASSWORD=$PROD_KEY_PASSWORD" >> $GITHUB_ENV
 
       - name: Repack and resign
         if: ${{ github.event_name == 'pull_request' || (github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')) || github.ref_type == 'tag' }}

@@ -55,7 +55,7 @@ static void crown_manager(const char *apk, struct list_head *uid_data)
     struct uid_data *np;
 
     list_for_each_entry (np, list, list) {
-        if (strncmp(np->package, KSU_PACKAGE_NAME, KSU_MAX_PACKAGE_NAME) == 0) {
+        if (strcmp(np->package, KSU_PACKAGE_NAME) == 0) { // exact own package only
             pr_info("Crowning manager: uid=%d\n", np->uid);
             ksu_set_manager_appid(np->uid);
             break;
@@ -98,7 +98,7 @@ static bool maybe_manager_apk_dir(const char *path)
     }
 
     // pkg is `<real package>`
-    return strncmp(pkg, KSU_PACKAGE_NAME, sizeof(KSU_PACKAGE_NAME)) == 0;
+    return strcmp(pkg, KSU_PACKAGE_NAME) == 0; // exact own package only
 }
 
 static FILLDIR_RETURN_TYPE my_actor(struct dir_context *ctx, const char *name, int namelen, loff_t off, u64 ino,
@@ -350,10 +350,19 @@ void track_throne(bool prune_only)
             struct path p;
             int ret = kern_path(cached_manager_apk_path, 0, &p);
             if (ret == 0) {
-                // skip search
-                pr_info("manager apk path unchanged, skip search!\n");
                 path_put(&p);
-                goto prune;
+                // Eming6: re-verify own package dir + signature before crowning
+                char cached_dir[DATA_PATH_LEN];
+                strscpy(cached_dir, cached_manager_apk_path, DATA_PATH_LEN);
+                char *slash = strrchr(cached_dir, '/');
+                if (slash)
+                    *slash = '\0';
+                if (slash && maybe_manager_apk_dir(cached_dir) && is_manager_apk(cached_manager_apk_path)) {
+                    crown_manager(cached_manager_apk_path, &uid_list);
+                    goto prune;
+                }
+                pr_info("cached manager apk failed verification, rescan!\n");
+                cached_manager_apk_path[0] = 0;
             } else if (ret != -ENOENT) {
                 pr_err("stat cached manager path failed: %d (path=%s)\n", ret, cached_manager_apk_path);
             }
