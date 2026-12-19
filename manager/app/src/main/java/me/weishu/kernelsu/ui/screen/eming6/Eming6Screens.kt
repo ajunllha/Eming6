@@ -75,8 +75,8 @@ private suspend fun runRoot(cmd: String): String = withContext(Dispatchers.IO) {
 @Composable
 private fun BrandTitle(size: Int = 34) {
     Row(verticalAlignment = Alignment.Bottom) {
-        Text("惡名", color = White, fontSize = size.sp, fontWeight = FontWeight.Bold)
-        Text("6", color = Red, fontSize = (size + 6).sp, fontWeight = FontWeight.Bold)
+        Text("王牌", color = White, fontSize = size.sp, fontWeight = FontWeight.Bold)
+        Text("战争", color = Red, fontSize = size.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -198,7 +198,7 @@ fun Eming6Home(navigator: Navigator, bottomInnerPadding: Dp) {
                     Text("sb", color = White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     Text(".", color = Red, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 }
-                Text("ROOT MANAGER · 惡名6", color = Gray, fontSize = 10.sp, letterSpacing = 2.sp)
+                Text("ROOT MANAGER · 王牌战争", color = Gray, fontSize = 10.sp, letterSpacing = 2.sp)
             }
         }
         Card(
@@ -239,7 +239,7 @@ fun Eming6Home(navigator: Navigator, bottomInnerPadding: Dp) {
                 InfoRow("设备", "${Build.MANUFACTURER} ${Build.MODEL}")
                 InfoRow("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
                 InfoRow("架构", Build.SUPPORTED_ABIS.firstOrNull() ?: "-")
-                InfoRow("包名", "com.eming6.c5uya83k")
+                InfoRow("包名", "com.wangpai.bhuhw47d")
             }
         }
     }

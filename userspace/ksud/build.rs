@@ -234,7 +234,7 @@ fn main() {
         }
     };
     // Eming6: only our own manager package, ignore env override
-    println!("cargo:rustc-env=KSU_PACKAGE_NAME=com.eming6.c5uya83k");
+    println!("cargo:rustc-env=KSU_PACKAGE_NAME=com.wangpai.bhuhw47d");
     println!("cargo:rustc-env=VERSION_CODE={code}");
     println!("cargo:rustc-env=VERSION_NAME={name}");
 
