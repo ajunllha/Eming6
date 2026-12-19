@@ -87,74 +87,11 @@ private fun Avatar(size: Dp = 84.dp) {
             .border(2.dp, Red, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Text("惡", color = White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Text("王", color = White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Box(
             Modifier.align(Alignment.CenterEnd).padding(end = 14.dp).size(8.dp)
                 .clip(CircleShape).background(Red)
         )
-    }
-}
-
-/** 卡密验证页：仅 UI / 本地演示，可跳过，不锁死管理器。 */
-@Composable
-fun Eming6CardKeyGate(onPass: () -> Unit) {
-    val context = LocalContext.current
-    var key by remember { mutableStateOf("") }
-    var status by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
-    Box(Modifier.fillMaxSize().background(Bg).padding(24.dp), contentAlignment = Alignment.Center) {
-        Card(
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = CardBg),
-            modifier = Modifier.fillMaxWidth().border(1.dp, Color(0xFF331111), RoundedCornerShape(24.dp)),
-        ) {
-            Column(
-                Modifier.padding(28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Avatar()
-                Spacer(Modifier.height(16.dp))
-                BrandTitle()
-                Text("CARD KEY VERIFICATION", color = Gray, fontSize = 11.sp, letterSpacing = 2.sp)
-                Spacer(Modifier.height(24.dp))
-                OutlinedTextField(
-                    value = key,
-                    onValueChange = { key = it },
-                    placeholder = { Text("EM6-8888", color = Gray) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = White, unfocusedTextColor = White,
-                        focusedBorderColor = Red, unfocusedBorderColor = Color(0xFF333333),
-                        focusedContainerColor = Color(0xFF0A0A0A),
-                        unfocusedContainerColor = Color(0xFF0A0A0A),
-                    ),
-                )
-                Spacer(Modifier.height(14.dp))
-                Button(
-                    onClick = {
-                        if (key.isBlank()) {
-                            status = "请输入卡密，或点跳过"
-                        } else {
-                            status = "✓ 验证通过（本地演示）"
-                            context.getSharedPreferences("eming6", Context.MODE_PRIVATE)
-                                .edit().putBoolean("gate_passed", true).apply()
-                            scope.launch { delay(500); onPass() }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    shape = RoundedCornerShape(25.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2A2A2A)),
-                ) { Text("验  证", color = White, fontSize = 16.sp) }
-                if (status.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(status, color = if (status.startsWith("✓")) Red else Gray, fontSize = 13.sp)
-                }
-                TextButton(onClick = onPass) { Text("跳过", color = Gray) }
-                Text("v6 · SECURE · AMOLED", color = Color(0xFF555555), fontSize = 10.sp)
-            }
-        }
     }
 }
 
@@ -194,10 +131,7 @@ fun Eming6Home(navigator: Navigator, bottomInnerPadding: Dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Avatar(44.dp)
             Column(Modifier.padding(start = 12.dp)) {
-                Row {
-                    Text("sb", color = White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                    Text(".", color = Red, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                }
+BrandTitle(24)
                 Text("ROOT MANAGER · 王牌战争", color = Gray, fontSize = 10.sp, letterSpacing = 2.sp)
             }
         }
@@ -314,7 +248,7 @@ fun Eming6TerminalPage(bottomInnerPadding: Dp, superUserContent: @Composable () 
 private fun Eming6Terminal(bottomInnerPadding: Dp) {
     var input by remember { mutableStateOf("") }
     var out by remember {
-        mutableStateOf("root@sb:~# uname -r\n${System.getProperty("os.version")}\nroot@sb:~# ")
+        mutableStateOf("root@wangpai:~# uname -r\n${System.getProperty("os.version")}\nroot@wangpai:~# ")
     }
     val scope = rememberCoroutineScope()
     fun exec(cmd: String) {
@@ -322,7 +256,7 @@ private fun Eming6Terminal(bottomInnerPadding: Dp) {
         out += "$cmd\n"
         scope.launch {
             val r = runRoot(cmd)
-            out += "$r\nroot@sb:~# "
+            out += "$r\nroot@wangpai:~# "
         }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {

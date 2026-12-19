@@ -89,7 +89,6 @@ import me.weishu.kernelsu.ui.screen.appprofile.AppProfileScreen
 import me.weishu.kernelsu.ui.screen.colorpalette.ColorPaletteScreen
 import me.weishu.kernelsu.ui.screen.executemoduleaction.ExecuteModuleActionScreen
 import me.weishu.kernelsu.ui.screen.flash.FlashScreen
-import me.weishu.kernelsu.ui.screen.eming6.Eming6CardKeyGate
 import me.weishu.kernelsu.ui.screen.eming6.Eming6Home
 import me.weishu.kernelsu.ui.screen.eming6.Eming6TerminalPage
 import me.weishu.kernelsu.ui.screen.home.HomePager
@@ -302,15 +301,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    var gatePassed by remember {
-                        mutableStateOf(
-                            context.getSharedPreferences("eming6", android.content.Context.MODE_PRIVATE)
-                                .getBoolean("gate_passed", false)
-                        )
-                    }
-                    if (!gatePassed) {
-                        Eming6CardKeyGate { gatePassed = true }
-                    } else when (uiMode) {
+                    when (uiMode) {
                         UiMode.Material -> androidx.compose.material3.Scaffold(
                             containerColor = MaterialTheme.colorScheme.surfaceContainer
                         ) {
