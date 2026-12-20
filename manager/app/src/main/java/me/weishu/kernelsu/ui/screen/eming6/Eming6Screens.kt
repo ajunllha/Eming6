@@ -295,27 +295,21 @@ private fun Eming6Terminal(bottomInnerPadding: Dp) {
     var paths by remember { mutableStateOf(listOf("/sdcard", "/data/adb")) }
     var active by remember { mutableStateOf(0) }
     var entries by remember { mutableStateOf(listOf<List<String>>(emptyList(), emptyList())) }
-    var out by remember { mutableStateOf("点文件选择执行，再弹输入框；长按更多") }
     var menuFile by remember { mutableStateOf<String?>(null) }
     var execFile by remember { mutableStateOf<String?>(null) }
     var input by remember { mutableStateOf("") }
-    var search by remember { mutableStateOf("") }
-    var showSearch by remember { mutableStateOf(false) }
-    var sortAsc by remember { mutableStateOf(true) }
-    var newName by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     fun refreshPane(i: Int) {
         scope.launch {
             val r = runRoot("ls -1ap '" + paths[i] + "' 2>&1 | head -n 300")
-            val list = r.lines().filter { it.isNotBlank() && it != "./" }
-                .let { if (sortAsc) it.sorted() else it.sortedDescending() }
+            val list = r.lines().filter { it.isNotBlank() && it != "./" }.sorted()
             entries = entries.toMutableList().also { it[i] = list }
         }
     }
     fun refreshAll() { refreshPane(0); refreshPane(1) }
     fun setPath(i: Int, p: String) { paths = paths.toMutableList().also { it[i] = p }; active = i }
-    fun exec(cmd: String) { if (cmd.isNotBlank()) scope.launch { out = "$ " + cmd + "\n" + runRoot(cmd) } }
-    LaunchedEffect(paths, sortAsc) { refreshAll() }
+    fun exec(cmd: String) { if (cmd.isNotBlank()) scope.launch { runRoot(cmd) } }
+    LaunchedEffect(paths) { refreshAll() }
     menuFile?.let { full ->
         AlertDialog(
             onDismissRequest = { menuFile = null },
@@ -323,8 +317,6 @@ private fun Eming6Terminal(bottomInnerPadding: Dp) {
             confirmButton = { TextButton(onClick = { menuFile = null; input = ""; execFile = full }) { Text("执行") } },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { menuFile = null; scope.launch { out = runRoot("cat '" + full + "' 2>&1 | head -n 200") } }) { Text("读取") }
-                    TextButton(onClick = { menuFile = null; out = full }) { Text("复制路径") }
                     TextButton(onClick = { menuFile = null }) { Text("取消") }
                 }
             },
@@ -345,29 +337,6 @@ private fun Eming6Terminal(bottomInnerPadding: Dp) {
             dismissButton = { TextButton(onClick = { execFile = null }) { Text("取消") } },
         )
     }
-    if (showSearch) {
-        AlertDialog(
-            onDismissRequest = { showSearch = false }, title = { Text("搜索") },
-            text = { OutlinedTextField(value = search, onValueChange = { search = it }, singleLine = true, placeholder = { Text("文件名关键词") }) },
-            confirmButton = { TextButton(onClick = { showSearch = false }) { Text("确定") } },
-            dismissButton = { TextButton(onClick = { search = ""; showSearch = false }) { Text("清除") } },
-        )
-    }
-    newName?.let { kind ->
-        var name by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { newName = null }, title = { Text("新建" + kind) },
-            text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, placeholder = { Text("名称") }) },
-            confirmButton = {
-                TextButton(onClick = {
-                    val full = paths[active] + "/" + name
-                    exec(if (kind == "文件夹") "mkdir -p '" + full + "'" else "touch '" + full + "'")
-                    newName = null; refreshAll()
-                }) { Text("创建") }
-            },
-            dismissButton = { TextButton(onClick = { newName = null }) { Text("取消") } },
-        )
-    }
     Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
         Spacer(Modifier.height(10.dp))
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -383,10 +352,13 @@ private fun Eming6Terminal(bottomInnerPadding: Dp) {
                         Text(paths[i], color = White, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
                         Spacer(Modifier.height(6.dp))
                         Column(Modifier.verticalScroll(rememberScrollState())) {
-                            Text("📁 ../", color = Gray, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().clickable {
-                                setPath(i, paths[i].substringBeforeLast('/', "/").ifBlank { "/" })
-                            }.padding(vertical = 6.dp, horizontal = 4.dp))
-                            for (name in entries[i].filter { search.isBlank() || it.contains(search, true) }) {
+                            if (paths[i] != "/sdcard" && paths[i] != "/data/adb") {
+                                Text("📁 ../", color = Gray, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().clickable {
+                                    val parent = paths[i].substringBeforeLast('/', "/sdcard")
+                                    setPath(i, if (i == 0 && !parent.startsWith("/sdcard")) "/sdcard" else if (i == 1 && !parent.startsWith("/data/adb")) "/data/adb" else parent)
+                                }.padding(vertical = 6.dp, horizontal = 4.dp))
+                            }
+                            for (name in entries[i]) {
                                 val isDir = name.endsWith("/")
                                 Text(
                                     (if (isDir) "📁 " else if (name.endsWith(".sh")) "📜 " else "📄 ") + name,
@@ -408,16 +380,6 @@ private fun Eming6Terminal(bottomInnerPadding: Dp) {
                     }
                 }
             }
-        }
-        Spacer(Modifier.height(8.dp))
-        Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth().height(110.dp)) {
-            Text(out, color = Green, fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.verticalScroll(rememberScrollState()).padding(10.dp))
-        }
-        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
-            TextButton(onClick = { newName = "文件" }) { Text("新建", color = White) }
-            TextButton(onClick = { sortAsc = !sortAsc }) { Text("排序", color = White) }
-            TextButton(onClick = { showSearch = true }) { Text("搜索", color = White) }
-            TextButton(onClick = { refreshAll() }) { Text("刷新", color = White) }
         }
         Spacer(Modifier.height(bottomInnerPadding + 8.dp))
     }
