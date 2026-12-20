@@ -1,12 +1,16 @@
 package me.weishu.kernelsu.ui.screen.settings
 
 import android.content.Context
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,6 +21,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import me.weishu.kernelsu.R
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -69,23 +78,37 @@ fun CijinhanListenerSection() {
             status = if (enabled) "监听已部署到 /data/adb/cijinhan" else "监听已停止"
         }
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-        Text("慈浸寒监听", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("监听开关")
-                Text("音量键触发卸载并装回自己", fontSize = 12.sp)
+    val white = Color(0xFFF5F5F5)
+    val gray = Color(0xFFCCCCCC)
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
+            .clip(RoundedCornerShape(20.dp)),
+    ) {
+        Image(
+            painterResource(R.drawable.cijinhan_bg), null,
+            Modifier.matchParentSize(), contentScale = ContentScale.Crop,
+        )
+        Column(
+            Modifier.fillMaxWidth().background(Color(0x3B111111))
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+        ) {
+            Text("慈浸寒监听", color = white, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("监听开关", color = white)
+                    Text("音量键触发卸载并装回自己", color = gray, fontSize = 12.sp)
+                }
+                Switch(checked = enabled, onCheckedChange = { enabled = it; apply() })
             }
-            Switch(checked = enabled, onCheckedChange = { enabled = it; apply() })
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("隐藏模式（危险）")
-                Text("默认关；开启才执行改 su 入口/关 ADB", fontSize = 12.sp)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("隐藏模式（危险）", color = white)
+                    Text("默认关；开启才执行改 su 入口/关 ADB", color = gray, fontSize = 12.sp)
+                }
+                Switch(checked = hide, onCheckedChange = { hide = it; apply() })
             }
-            Switch(checked = hide, onCheckedChange = { hide = it; apply() })
+            if (status.isNotEmpty()) Text(status, color = gray, fontSize = 12.sp)
         }
-        if (status.isNotEmpty()) Text(status, fontSize = 12.sp)
     }
 }

@@ -259,8 +259,9 @@ fun Eming6TerminalPage(bottomInnerPadding: Dp, superUserContent: @Composable () 
 private fun Eming6Terminal(bottomInnerPadding: Dp) {
     var path by remember { mutableStateOf("/sdcard") }
     var entries by remember { mutableStateOf<List<String>>(emptyList()) }
-    var out by remember { mutableStateOf("点文件读取，点 .sh 执行，点「执行」输入命令") }
-    var showExec by remember { mutableStateOf(false) }
+    var out by remember { mutableStateOf("点文件后选择读取或执行，选执行再弹输入框") }
+    var menuFile by remember { mutableStateOf<String?>(null) }
+    var execFile by remember { mutableStateOf<String?>(null) }
     var input by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     fun refresh() {
@@ -274,20 +275,44 @@ private fun Eming6Terminal(bottomInnerPadding: Dp) {
         scope.launch { out = "$ " + cmd + "\n" + runRoot(cmd) }
     }
     LaunchedEffect(path) { refresh() }
-    if (showExec) {
+    menuFile?.let { full ->
         AlertDialog(
-            onDismissRequest = { showExec = false },
-            title = { Text("执行命令") },
+            onDismissRequest = { menuFile = null },
+            title = { Text(full.substringAfterLast('/')) },
+            text = { Text(full) },
+            confirmButton = {
+                TextButton(onClick = { menuFile = null; input = ""; execFile = full }) { Text("执行") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        menuFile = null
+                        scope.launch { out = runRoot("cat '" + full + "' 2>&1 | head -n 200") }
+                    }) { Text("读取") }
+                    TextButton(onClick = { menuFile = null }) { Text("取消") }
+                }
+            },
+        )
+    }
+    execFile?.let { full ->
+        AlertDialog(
+            onDismissRequest = { execFile = null },
+            title = { Text("执行 " + full.substringAfterLast('/')) },
             text = {
                 OutlinedTextField(
                     value = input, onValueChange = { input = it }, singleLine = true,
-                    placeholder = { Text("# 输入命令…") }, modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("输入参数，可留空") }, modifier = Modifier.fillMaxWidth(),
                 )
             },
             confirmButton = {
-                TextButton(onClick = { showExec = false; exec(input); input = "" }) { Text("执行") }
+                TextButton(onClick = {
+                    execFile = null
+                    val base = if (full.endsWith(".sh")) "sh '" + full + "'" else "'" + full + "'"
+                    exec(if (input.isBlank()) base else base + " " + input)
+                    input = ""
+                }) { Text("执行") }
             },
-            dismissButton = { TextButton(onClick = { showExec = false }) { Text("取消") } },
+            dismissButton = { TextButton(onClick = { execFile = null }) { Text("取消") } },
         )
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
@@ -297,7 +322,6 @@ private fun Eming6Terminal(bottomInnerPadding: Dp) {
                 Text(path, color = White, fontSize = 13.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
                 TextButton(onClick = { path = path.substringBeforeLast('/', "/").ifBlank { "/" } }) { Text("上级", color = White) }
                 TextButton(onClick = { refresh() }) { Text("刷新", color = White) }
-                Button(onClick = { showExec = true }, colors = ButtonDefaults.buttonColors(containerColor = RedDark)) { Text("执行", color = White) }
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -311,11 +335,7 @@ private fun Eming6Terminal(bottomInnerPadding: Dp) {
                         fontSize = 14.sp, fontFamily = FontFamily.Monospace,
                         modifier = Modifier.fillMaxWidth().clickable {
                             val full = if (path == "/") "/" + name.trimEnd('/') else path + "/" + name.trimEnd('/')
-                            when {
-                                isDir -> path = full
-                                name.endsWith(".sh") -> exec("sh '" + full + "'")
-                                else -> scope.launch { out = runRoot("cat '" + full + "' 2>&1 | head -n 200") }
-                            }
+                            if (isDir) path = full else menuFile = full
                         }.padding(vertical = 7.dp, horizontal = 8.dp),
                     )
                 }
