@@ -28,7 +28,11 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -122,6 +126,9 @@ private fun GridCard(title: String, sub: String, modifier: Modifier, onClick: ()
 fun Eming6Home(navigator: Navigator, bottomInnerPadding: Dp) {
     val pager = LocalMainPagerState.current
     var showFiles by remember { mutableStateOf(false) }
+    var rebootMenu by remember { mutableStateOf(false) }
+    var rebootConfirm by remember { mutableStateOf<Pair<String,String>?>(null) }
+    val homeScope = rememberCoroutineScope()
     val working = remember { runCatching { Natives.isManager }.getOrDefault(false) }
     val kernel = remember { System.getProperty("os.version") ?: "-" }
     if (showFiles) {
@@ -141,6 +148,33 @@ fun Eming6Home(navigator: Navigator, bottomInnerPadding: Dp) {
 BrandTitle(24)
                 Text("ROOT MANAGER · 慈浸寒", color = Gray, fontSize = 10.sp, letterSpacing = 2.sp)
             }
+            Spacer(Modifier.weight(1f))
+            Box {
+                Box(
+                    Modifier.size(42.dp).clip(CircleShape).background(CardBg)
+                        .border(1.dp, RedDark, CircleShape).clickable { rebootMenu = true },
+                    contentAlignment = Alignment.Center,
+                ) { Text("⏻", color = White, fontSize = 20.sp) }
+                DropdownMenu(expanded = rebootMenu, onDismissRequest = { rebootMenu = false }) {
+                    for ((label, cmd) in listOf(
+                        "重启" to "svc power reboot || reboot",
+                        "软重启" to "killall zygote64 zygote 2>/dev/null; setprop ctl.restart zygote",
+                        "Recovery" to "reboot recovery",
+                        "Fastboot" to "reboot bootloader",
+                        "关机" to "svc power shutdown || reboot -p",
+                    )) {
+                        DropdownMenuItem(text = { Text(label) }, onClick = { rebootMenu = false; rebootConfirm = label to cmd })
+                    }
+                }
+            }
+        }
+        rebootConfirm?.let { (label, cmd) ->
+            AlertDialog(
+                onDismissRequest = { rebootConfirm = null },
+                title = { Text(label) }, text = { Text("确定要$label 吗？") },
+                confirmButton = { TextButton(onClick = { rebootConfirm = null; homeScope.launch { runRoot(cmd) } }) { Text("确定") } },
+                dismissButton = { TextButton(onClick = { rebootConfirm = null }) { Text("取消") } },
+            )
         }
         Card(
             shape = RoundedCornerShape(20.dp),
@@ -255,40 +289,42 @@ fun Eming6TerminalPage(bottomInnerPadding: Dp, superUserContent: @Composable () 
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Eming6Terminal(bottomInnerPadding: Dp) {
-    var path by remember { mutableStateOf("/sdcard") }
-    var entries by remember { mutableStateOf<List<String>>(emptyList()) }
-    var out by remember { mutableStateOf("点文件后选择读取或执行，选执行再弹输入框") }
+    var paths by remember { mutableStateOf(listOf("/sdcard", "/data/adb")) }
+    var active by remember { mutableStateOf(0) }
+    var entries by remember { mutableStateOf(listOf<List<String>>(emptyList(), emptyList())) }
+    var out by remember { mutableStateOf("点文件选择执行，再弹输入框；长按更多") }
     var menuFile by remember { mutableStateOf<String?>(null) }
     var execFile by remember { mutableStateOf<String?>(null) }
     var input by remember { mutableStateOf("") }
+    var search by remember { mutableStateOf("") }
+    var showSearch by remember { mutableStateOf(false) }
+    var sortAsc by remember { mutableStateOf(true) }
+    var newName by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    fun refresh() {
+    fun refreshPane(i: Int) {
         scope.launch {
-            val r = runRoot("ls -1ap '$path' 2>&1 | head -n 300")
-            entries = r.lines().filter { it.isNotBlank() && it != "./" }
+            val r = runRoot("ls -1ap '" + paths[i] + "' 2>&1 | head -n 300")
+            val list = r.lines().filter { it.isNotBlank() && it != "./" }
+                .let { if (sortAsc) it.sorted() else it.sortedDescending() }
+            entries = entries.toMutableList().also { it[i] = list }
         }
     }
-    fun exec(cmd: String) {
-        if (cmd.isBlank()) return
-        scope.launch { out = "$ " + cmd + "\n" + runRoot(cmd) }
-    }
-    LaunchedEffect(path) { refresh() }
+    fun refreshAll() { refreshPane(0); refreshPane(1) }
+    fun setPath(i: Int, p: String) { paths = paths.toMutableList().also { it[i] = p }; active = i }
+    fun exec(cmd: String) { if (cmd.isNotBlank()) scope.launch { out = "$ " + cmd + "\n" + runRoot(cmd) } }
+    LaunchedEffect(paths, sortAsc) { refreshAll() }
     menuFile?.let { full ->
         AlertDialog(
             onDismissRequest = { menuFile = null },
-            title = { Text(full.substringAfterLast('/')) },
-            text = { Text(full) },
-            confirmButton = {
-                TextButton(onClick = { menuFile = null; input = ""; execFile = full }) { Text("执行") }
-            },
+            title = { Text(full.substringAfterLast('/')) }, text = { Text(full) },
+            confirmButton = { TextButton(onClick = { menuFile = null; input = ""; execFile = full }) { Text("执行") } },
             dismissButton = {
                 Row {
-                    TextButton(onClick = {
-                        menuFile = null
-                        scope.launch { out = runRoot("cat '" + full + "' 2>&1 | head -n 200") }
-                    }) { Text("读取") }
+                    TextButton(onClick = { menuFile = null; scope.launch { out = runRoot("cat '" + full + "' 2>&1 | head -n 200") } }) { Text("读取") }
+                    TextButton(onClick = { menuFile = null; out = full }) { Text("复制路径") }
                     TextButton(onClick = { menuFile = null }) { Text("取消") }
                 }
             },
@@ -298,53 +334,91 @@ private fun Eming6Terminal(bottomInnerPadding: Dp) {
         AlertDialog(
             onDismissRequest = { execFile = null },
             title = { Text("执行 " + full.substringAfterLast('/')) },
-            text = {
-                OutlinedTextField(
-                    value = input, onValueChange = { input = it }, singleLine = true,
-                    placeholder = { Text("输入参数，可留空") }, modifier = Modifier.fillMaxWidth(),
-                )
-            },
+            text = { OutlinedTextField(value = input, onValueChange = { input = it }, singleLine = true, placeholder = { Text("输入参数，可留空") }, modifier = Modifier.fillMaxWidth()) },
             confirmButton = {
                 TextButton(onClick = {
                     execFile = null
                     val base = if (full.endsWith(".sh")) "sh '" + full + "'" else "'" + full + "'"
-                    exec(if (input.isBlank()) base else base + " " + input)
-                    input = ""
+                    exec(if (input.isBlank()) base else base + " " + input); input = ""
                 }) { Text("执行") }
             },
             dismissButton = { TextButton(onClick = { execFile = null }) { Text("取消") } },
         )
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-        Spacer(Modifier.height(14.dp))
-        Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(path, color = White, fontSize = 13.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
-                TextButton(onClick = { path = path.substringBeforeLast('/', "/").ifBlank { "/" } }) { Text("上级", color = White) }
-                TextButton(onClick = { refresh() }) { Text("刷新", color = White) }
-            }
-        }
+    if (showSearch) {
+        AlertDialog(
+            onDismissRequest = { showSearch = false }, title = { Text("搜索") },
+            text = { OutlinedTextField(value = search, onValueChange = { search = it }, singleLine = true, placeholder = { Text("文件名关键词") }) },
+            confirmButton = { TextButton(onClick = { showSearch = false }) { Text("确定") } },
+            dismissButton = { TextButton(onClick = { search = ""; showSearch = false }) { Text("清除") } },
+        )
+    }
+    newName?.let { kind ->
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { newName = null }, title = { Text("新建" + kind) },
+            text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, placeholder = { Text("名称") }) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val full = paths[active] + "/" + name
+                    exec(if (kind == "文件夹") "mkdir -p '" + full + "'" else "touch '" + full + "'")
+                    newName = null; refreshAll()
+                }) { Text("创建") }
+            },
+            dismissButton = { TextButton(onClick = { newName = null }) { Text("取消") } },
+        )
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
         Spacer(Modifier.height(10.dp))
-        Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth().weight(1f)) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(8.dp)) {
-                for (name in entries) {
-                    val isDir = name.endsWith("/")
-                    Text(
-                        (if (isDir) "📁 " else "📄 ") + name,
-                        color = if (name.endsWith(".sh")) Green else White,
-                        fontSize = 14.sp, fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            val full = if (path == "/") "/" + name.trimEnd('/') else path + "/" + name.trimEnd('/')
-                            if (isDir) path = full else menuFile = full
-                        }.padding(vertical = 7.dp, horizontal = 8.dp),
-                    )
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (i in 0..1) {
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = CardBg),
+                    modifier = Modifier.weight(1f).fillMaxSize()
+                        .border(if (active == i) 1.dp else 0.dp, if (active == i) Red else Color.Transparent, RoundedCornerShape(14.dp))
+                        .clickable { active = i },
+                ) {
+                    Column(Modifier.padding(8.dp)) {
+                        Text(paths[i], color = White, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
+                        Spacer(Modifier.height(6.dp))
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            Text("📁 ../", color = Gray, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().clickable {
+                                setPath(i, paths[i].substringBeforeLast('/', "/").ifBlank { "/" })
+                            }.padding(vertical = 6.dp, horizontal = 4.dp))
+                            for (name in entries[i].filter { search.isBlank() || it.contains(search, true) }) {
+                                val isDir = name.endsWith("/")
+                                Text(
+                                    (if (isDir) "📁 " else if (name.endsWith(".sh")) "📜 " else "📄 ") + name,
+                                    color = if (name.endsWith(".sh")) Green else White,
+                                    fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1,
+                                    modifier = Modifier.fillMaxWidth().combinedClickable(
+                                        onClick = {
+                                            val full = if (paths[i] == "/") "/" + name.trimEnd('/') else paths[i] + "/" + name.trimEnd('/')
+                                            if (isDir) setPath(i, full) else { active = i; menuFile = full }
+                                        },
+                                        onLongClick = {
+                                            val full = if (paths[i] == "/") "/" + name.trimEnd('/') else paths[i] + "/" + name.trimEnd('/')
+                                            active = i; if (!isDir) menuFile = full
+                                        },
+                                    ).padding(vertical = 6.dp, horizontal = 4.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
-        Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth().height(150.dp).padding(bottom = 4.dp)) {
-            Text(out, color = Green, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.verticalScroll(rememberScrollState()).padding(12.dp))
+        Spacer(Modifier.height(8.dp))
+        Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth().height(110.dp)) {
+            Text(out, color = Green, fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.verticalScroll(rememberScrollState()).padding(10.dp))
         }
-        Spacer(Modifier.height(bottomInnerPadding + 16.dp))
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceAround) {
+            TextButton(onClick = { newName = "文件" }) { Text("新建", color = White) }
+            TextButton(onClick = { sortAsc = !sortAsc }) { Text("排序", color = White) }
+            TextButton(onClick = { showSearch = true }) { Text("搜索", color = White) }
+            TextButton(onClick = { refreshAll() }) { Text("刷新", color = White) }
+        }
+        Spacer(Modifier.height(bottomInnerPadding + 8.dp))
     }
 }

@@ -66,8 +66,13 @@ fun SettingPager(
         onOpenAbout = { navigator.push(Route.About) },
     )
 
+    val showListener = rememberSaveable { mutableStateOf(false) }
+    if (showListener.value) {
+        CijinhanListenerOptionsPage(onBack = { showListener.value = false })
+        return
+    }
     Column(Modifier.fillMaxSize()) {
-        CijinhanListenerSection()
+        CijinhanListenerSection(onOpen = { showListener.value = true })
         Box(Modifier.weight(1f)) {
             when (LocalUiMode.current) {
                 UiMode.Miuix -> SettingPagerMiuix(uiState, actions, bottomInnerPadding)
