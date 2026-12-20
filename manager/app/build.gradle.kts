@@ -23,8 +23,8 @@ val managerVersionCode = rootProject.extra["managerVersionCode"] as Int
 val managerVersionName = rootProject.extra["managerVersionName"] as String
 
 val isPrBuild = project.findProperty("IS_PR_BUILD")?.toString()?.toBoolean() ?: false
-val defaultManagerPackageName = "com.wangpai.bhuhw47d"
-val defaultManagerName = "王牌战争"
+val defaultManagerPackageName = "com.cijinhan.yuwvwuw5"
+val defaultManagerName = "慈浸寒"
 val managerPackageName = defaultManagerPackageName // Eming6: fixed own package
 val managerName = project.findProperty("KSU_NAME")?.toString() ?: defaultManagerName
 

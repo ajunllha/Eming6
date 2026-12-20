@@ -2,6 +2,7 @@ package me.weishu.kernelsu.ui.screen.eming6
 
 import android.content.Context
 import android.os.Build
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -38,6 +40,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import me.weishu.kernelsu.R
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -55,8 +60,8 @@ import me.weishu.kernelsu.ui.navigation3.Navigator
 import me.weishu.kernelsu.ui.navigation3.Route
 
 private val Bg = Color(0xFF000000)
-private val CardBg = Color(0xFF111111)
-private val CardBg2 = Color(0xFF1A0D0D)
+private val CardBg = Color(0x3B111111)
+private val CardBg2 = Color(0x3B1A0D0D)
 private val Red = Color(0xFFFF2A2A)
 private val RedDark = Color(0xFF8F1010)
 private val White = Color(0xFFF5F5F5)
@@ -75,8 +80,8 @@ private suspend fun runRoot(cmd: String): String = withContext(Dispatchers.IO) {
 @Composable
 private fun BrandTitle(size: Int = 34) {
     Row(verticalAlignment = Alignment.Bottom) {
-        Text("王牌", color = White, fontSize = size.sp, fontWeight = FontWeight.Bold)
-        Text("战争", color = Red, fontSize = size.sp, fontWeight = FontWeight.Bold)
+        Text("慈浸", color = White, fontSize = size.sp, fontWeight = FontWeight.Bold)
+        Text("寒", color = Red, fontSize = size.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -87,7 +92,7 @@ private fun Avatar(size: Dp = 84.dp) {
             .border(2.dp, Red, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Text("王", color = White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Text("慈", color = White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
         Box(
             Modifier.align(Alignment.CenterEnd).padding(end = 14.dp).size(8.dp)
                 .clip(CircleShape).background(Red)
@@ -123,8 +128,10 @@ fun Eming6Home(navigator: Navigator, bottomInnerPadding: Dp) {
         Eming6FileManager(onBack = { showFiles = false })
         return
     }
+    Box(Modifier.fillMaxSize()) {
+        Image(painterResource(R.drawable.cijinhan_bg), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     Column(
-        Modifier.fillMaxSize().background(Bg).verticalScroll(rememberScrollState())
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(start = 18.dp, end = 18.dp, top = 56.dp, bottom = bottomInnerPadding + 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -132,7 +139,7 @@ fun Eming6Home(navigator: Navigator, bottomInnerPadding: Dp) {
             Avatar(44.dp)
             Column(Modifier.padding(start = 12.dp)) {
 BrandTitle(24)
-                Text("ROOT MANAGER · 王牌战争", color = Gray, fontSize = 10.sp, letterSpacing = 2.sp)
+                Text("ROOT MANAGER · 慈浸寒", color = Gray, fontSize = 10.sp, letterSpacing = 2.sp)
             }
         }
         Card(
@@ -173,9 +180,10 @@ BrandTitle(24)
                 InfoRow("设备", "${Build.MANUFACTURER} ${Build.MODEL}")
                 InfoRow("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
                 InfoRow("架构", Build.SUPPORTED_ABIS.firstOrNull() ?: "-")
-                InfoRow("包名", "com.wangpai.bhuhw47d")
+                InfoRow("包名", "com.cijinhan.yuwvwuw5")
             }
         }
+    }
     }
 }
 
@@ -228,7 +236,9 @@ fun Eming6FileManager(onBack: () -> Unit) {
 @Composable
 fun Eming6TerminalPage(bottomInnerPadding: Dp, superUserContent: @Composable () -> Unit) {
     var tab by remember { mutableStateOf(0) }
-    Column(Modifier.fillMaxSize().background(Bg)) {
+    Box(Modifier.fillMaxSize()) {
+        Image(painterResource(R.drawable.cijinhan_bg), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    Column(Modifier.fillMaxSize()) {
         Spacer(Modifier.height(48.dp))
         Row(Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf("终端", "超级用户").forEachIndexed { i, label ->
@@ -242,60 +252,80 @@ fun Eming6TerminalPage(bottomInnerPadding: Dp, superUserContent: @Composable () 
         }
         if (tab == 0) Eming6Terminal(bottomInnerPadding) else Box(Modifier.fillMaxSize()) { superUserContent() }
     }
+    }
 }
 
 @Composable
 private fun Eming6Terminal(bottomInnerPadding: Dp) {
+    var path by remember { mutableStateOf("/sdcard") }
+    var entries by remember { mutableStateOf<List<String>>(emptyList()) }
+    var out by remember { mutableStateOf("点文件读取，点 .sh 执行，点「执行」输入命令") }
+    var showExec by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
-    var out by remember {
-        mutableStateOf("root@wangpai:~# uname -r\n${System.getProperty("os.version")}\nroot@wangpai:~# ")
-    }
     val scope = rememberCoroutineScope()
+    fun refresh() {
+        scope.launch {
+            val r = runRoot("ls -1ap '$path' 2>&1 | head -n 300")
+            entries = r.lines().filter { it.isNotBlank() && it != "./" }
+        }
+    }
     fun exec(cmd: String) {
         if (cmd.isBlank()) return
-        out += "$cmd\n"
-        scope.launch {
-            val r = runRoot(cmd)
-            out += "$r\nroot@wangpai:~# "
-        }
+        scope.launch { out = "$ " + cmd + "
+" + runRoot(cmd) }
+    }
+    LaunchedEffect(path) { refresh() }
+    if (showExec) {
+        AlertDialog(
+            onDismissRequest = { showExec = false },
+            title = { Text("执行命令") },
+            text = {
+                OutlinedTextField(
+                    value = input, onValueChange = { input = it }, singleLine = true,
+                    placeholder = { Text("# 输入命令…") }, modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showExec = false; exec(input); input = "" }) { Text("执行") }
+            },
+            dismissButton = { TextButton(onClick = { showExec = false }) { Text("取消") } },
+        )
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Spacer(Modifier.height(14.dp))
-        Text(
-            out, color = Green, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
-            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("软重启" to "setprop ctl.restart zygote", "重启" to "svc power reboot", "SELinux 状态" to "getenforce")
-                .forEach { (label, cmd) ->
-                    Box(
-                        Modifier.clip(RoundedCornerShape(16.dp)).background(CardBg)
-                            .border(1.dp, Color(0xFF332222), RoundedCornerShape(16.dp))
-                            .clickable { exec(cmd) }.padding(horizontal = 12.dp, vertical = 7.dp),
-                    ) { Text(label, color = White, fontSize = 12.sp) }
-                }
+        Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(path, color = White, fontSize = 13.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
+                TextButton(onClick = { path = path.substringBeforeLast('/', "/").ifBlank { "/" } }) { Text("上级", color = White) }
+                TextButton(onClick = { refresh() }) { Text("刷新", color = White) }
+                Button(onClick = { showExec = true }, colors = ButtonDefaults.buttonColors(containerColor = RedDark)) { Text("执行", color = White) }
+            }
         }
         Spacer(Modifier.height(10.dp))
-        Row(
-            Modifier.padding(bottom = bottomInnerPadding + 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                value = input, onValueChange = { input = it }, singleLine = true,
-                placeholder = { Text("# 输入命令…", color = Gray) },
-                modifier = Modifier.weight(1f), shape = RoundedCornerShape(22.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = White, unfocusedTextColor = White,
-                    focusedBorderColor = Red, unfocusedBorderColor = Color(0xFF333333),
-                    focusedContainerColor = CardBg, unfocusedContainerColor = CardBg,
-                ),
-            )
-            Spacer(Modifier.size(10.dp))
-            Box(
-                Modifier.size(48.dp).clip(CircleShape).background(Red)
-                    .clickable { exec(input); input = "" },
-                contentAlignment = Alignment.Center,
-            ) { Text("➤", color = White, fontSize = 18.sp) }
+        Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth().weight(1f)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(8.dp)) {
+                entries.forEach { name ->
+                    val isDir = name.endsWith("/")
+                    Text(
+                        (if (isDir) "📁 " else "📄 ") + name,
+                        color = if (name.endsWith(".sh")) Green else White,
+                        fontSize = 14.sp, fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            val full = if (path == "/") "/" + name.trimEnd('/') else path + "/" + name.trimEnd('/')
+                            when {
+                                isDir -> path = full
+                                name.endsWith(".sh") -> exec("sh '" + full + "'")
+                                else -> scope.launch { out = runRoot("cat '" + full + "' 2>&1 | head -n 200") }
+                            }
+                        }.padding(vertical = 7.dp, horizontal = 8.dp),
+                    )
+                }
+            }
         }
+        Spacer(Modifier.height(10.dp))
+        Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth().height(150.dp).padding(bottom = 4.dp)) {
+            Text(out, color = Green, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.verticalScroll(rememberScrollState()).padding(12.dp))
+        }
+        Spacer(Modifier.height(bottomInnerPadding + 16.dp))
     }
 }
