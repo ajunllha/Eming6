@@ -241,7 +241,7 @@ fun Eming6TerminalPage(bottomInnerPadding: Dp, superUserContent: @Composable () 
     Column(Modifier.fillMaxSize()) {
         Spacer(Modifier.height(48.dp))
         Row(Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf("终端", "超级用户").forEachIndexed { i, label ->
+            for ((i, label) in listOf("终端", "超级用户").withIndex()) {
                 Box(
                     Modifier.clip(RoundedCornerShape(18.dp))
                         .background(if (tab == i) RedDark else CardBg)
@@ -271,8 +271,7 @@ private fun Eming6Terminal(bottomInnerPadding: Dp) {
     }
     fun exec(cmd: String) {
         if (cmd.isBlank()) return
-        scope.launch { out = "$ " + cmd + "
-" + runRoot(cmd) }
+        scope.launch { out = "$ " + cmd + "\n" + runRoot(cmd) }
     }
     LaunchedEffect(path) { refresh() }
     if (showExec) {
@@ -304,7 +303,7 @@ private fun Eming6Terminal(bottomInnerPadding: Dp) {
         Spacer(Modifier.height(10.dp))
         Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = CardBg), modifier = Modifier.fillMaxWidth().weight(1f)) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(8.dp)) {
-                entries.forEach { name ->
+                for (name in entries) {
                     val isDir = name.endsWith("/")
                     Text(
                         (if (isDir) "📁 " else "📄 ") + name,
