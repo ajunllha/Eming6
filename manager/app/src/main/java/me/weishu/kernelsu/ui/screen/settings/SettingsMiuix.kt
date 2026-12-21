@@ -50,6 +50,7 @@ fun SettingPagerMiuix(
     uiState: SettingsUiState,
     actions: SettingsScreenActions,
     bottomInnerPadding: Dp,
+    onOpenListener: () -> Unit = {},
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val enableBlur = LocalEnableBlur.current
@@ -108,6 +109,11 @@ fun SettingPagerMiuix(
                             )
                         }
                     }
+
+                    CijinhanListenerSection(
+                        onOpen = onOpenListener,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
 
                     Card(
                         modifier = Modifier

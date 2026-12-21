@@ -70,6 +70,7 @@ fun SettingPagerMaterial(
     uiState: SettingsUiState,
     actions: SettingsScreenActions,
     bottomInnerPadding: Dp,
+    onOpenListener: () -> Unit = {},
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val snackBarHost = remember { SnackbarHostState() }
@@ -119,6 +120,11 @@ fun SettingPagerMaterial(
                     )
                 )
             }
+
+            CijinhanListenerSection(
+                onOpen = onOpenListener,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 13.dp),
+            )
 
             SegmentedColumn(
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 13.dp),

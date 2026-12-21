@@ -2,6 +2,23 @@ package me.weishu.kernelsu.ui.screen.eming6
 
 import android.content.Context
 import android.os.Build
+import android.os.StatFs
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -266,60 +283,116 @@ fun Eming6FileManager(onBack: () -> Unit) {
     }
 }
 
-/** 终端页：上方切换 终端 / 超级用户，超级用户核心功能保留。 */
+/** 终端页：MT 管理器式双栏文件列表（白底），汉堡菜单可切超级用户。 */
 @Composable
 fun Eming6TerminalPage(bottomInnerPadding: Dp, superUserContent: @Composable () -> Unit) {
     var tab by remember { mutableStateOf(0) }
-    Box(Modifier.fillMaxSize()) {
-        Image(painterResource(R.drawable.cijinhan_bg), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-    Column(Modifier.fillMaxSize()) {
-        Spacer(Modifier.height(48.dp))
-        Row(Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            for ((i, label) in listOf("终端", "超级用户").withIndex()) {
-                Box(
-                    Modifier.clip(RoundedCornerShape(18.dp))
-                        .background(if (tab == i) RedDark else CardBg)
-                        .clickable { tab = i }
-                        .padding(horizontal = 18.dp, vertical = 8.dp),
-                ) { Text(label, color = White, fontWeight = FontWeight.Bold) }
+    if (tab == 0) {
+        Eming6Terminal(bottomInnerPadding, onOpenSuperUser = { tab = 1 })
+    } else {
+        Box(Modifier.fillMaxSize()) {
+            Image(painterResource(R.drawable.cijinhan_bg), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Column(Modifier.fillMaxSize()) {
+                Spacer(Modifier.height(48.dp))
+                Row(Modifier.padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    for ((i, label) in listOf("终端", "超级用户").withIndex()) {
+                        Box(
+                            Modifier.clip(RoundedCornerShape(18.dp))
+                                .background(if (tab == i) RedDark else CardBg)
+                                .clickable { tab = i }
+                                .padding(horizontal = 18.dp, vertical = 8.dp),
+                        ) { Text(label, color = White, fontWeight = FontWeight.Bold) }
+                    }
+                }
+                Box(Modifier.fillMaxSize()) { superUserContent() }
             }
         }
-        if (tab == 0) Eming6Terminal(bottomInnerPadding) else Box(Modifier.fillMaxSize()) { superUserContent() }
-    }
     }
 }
 
+private data class MtEntry(val name: String, val isDir: Boolean, val size: Long, val mtime: Long)
+
+private fun mtSize(size: Long): String = when {
+    size < 1024 -> "${size}B"
+    size < 1024 * 1024 -> String.format(Locale.US, "%.1fK", size / 1024.0)
+    size < 1024L * 1024 * 1024 -> String.format(Locale.US, "%.2fM", size / 1048576.0)
+    else -> String.format(Locale.US, "%.2fG", size / 1073741824.0)
+}
+
+private fun mtDate(mtimeSec: Long): String =
+    if (mtimeSec <= 0) "" else SimpleDateFormat("yy-MM-dd HH:mm", Locale.US).format(Date(mtimeSec * 1000))
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Eming6Terminal(bottomInnerPadding: Dp) {
+private fun Eming6Terminal(bottomInnerPadding: Dp, onOpenSuperUser: () -> Unit) {
+    var roots by remember { mutableStateOf(listOf("/sdcard", "/data/adb")) }
     var paths by remember { mutableStateOf(listOf("/sdcard", "/data/adb")) }
     var active by remember { mutableStateOf(0) }
-    var entries by remember { mutableStateOf(listOf<List<String>>(emptyList(), emptyList())) }
+    var entries by remember { mutableStateOf(listOf<List<MtEntry>>(emptyList(), emptyList())) }
+    var backStacks by remember { mutableStateOf(listOf<List<String>>(emptyList(), emptyList())) }
+    var fwdStacks by remember { mutableStateOf(listOf<List<String>>(emptyList(), emptyList())) }
     var menuFile by remember { mutableStateOf<String?>(null) }
     var execFile by remember { mutableStateOf<String?>(null) }
     var input by remember { mutableStateOf("") }
+    var showNewFolder by remember { mutableStateOf(false) }
+    var newFolderName by remember { mutableStateOf("") }
+    var showMainMenu by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    fun quoted(p: String) = "'" + p.replace("'", "'\\''") + "'"
     fun refreshPane(i: Int) {
+        val path = paths[i]
         scope.launch {
-            val r = runRoot("ls -1ap '" + paths[i] + "' 2>&1 | head -n 300")
-            val list = r.lines().filter { it.isNotBlank() && it != "./" }.sorted()
+            val cmd = "for f in " + quoted(path) + "/* " + quoted(path) + "/.[!.]*; do " +
+                "[ -e \"\$f\" ] || continue; if [ -d \"\$f\" ]; then t=d; else t=f; fi; " +
+                "stat -c \"\$t|%s|%Y|%n\" \"\$f\" 2>/dev/null; done"
+            val r = runRoot(cmd)
+            val list = r.lines().mapNotNull { line ->
+                val parts = line.split("|", limit = 4)
+                if (parts.size < 4) return@mapNotNull null
+                val name = parts[3].substringAfterLast('/')
+                if (name.isBlank() || name == "." || name == "..") return@mapNotNull null
+                MtEntry(name, parts[0] == "d", parts[1].toLongOrNull() ?: 0L, parts[2].toLongOrNull() ?: 0L)
+            }.sortedWith(compareByDescending<MtEntry> { it.isDir }.thenBy { it.name.lowercase() })
             entries = entries.toMutableList().also { it[i] = list }
         }
     }
     fun refreshAll() { refreshPane(0); refreshPane(1) }
-    fun setPath(i: Int, p: String) { paths = paths.toMutableList().also { it[i] = p }; active = i }
+    fun navigate(i: Int, p: String) {
+        if (p == paths[i]) { active = i; return }
+        backStacks = backStacks.toMutableList().also { it[i] = it[i] + paths[i] }
+        fwdStacks = fwdStacks.toMutableList().also { it[i] = emptyList() }
+        paths = paths.toMutableList().also { it[i] = p }
+        active = i
+    }
+    fun goBack() {
+        val i = active; val stack = backStacks[i]; if (stack.isEmpty()) return
+        fwdStacks = fwdStacks.toMutableList().also { it[i] = it[i] + paths[i] }
+        backStacks = backStacks.toMutableList().also { it[i] = stack.dropLast(1) }
+        paths = paths.toMutableList().also { it[i] = stack.last() }
+    }
+    fun goForward() {
+        val i = active; val stack = fwdStacks[i]; if (stack.isEmpty()) return
+        backStacks = backStacks.toMutableList().also { it[i] = it[i] + paths[i] }
+        fwdStacks = fwdStacks.toMutableList().also { it[i] = stack.dropLast(1) }
+        paths = paths.toMutableList().also { it[i] = stack.last() }
+    }
+    fun goParent() {
+        val i = active
+        if (paths[i] == roots[i]) return
+        val parent = paths[i].substringBeforeLast('/', roots[i])
+        navigate(i, if (parent.startsWith(roots[i])) parent else roots[i])
+    }
     fun exec(cmd: String) { if (cmd.isNotBlank()) scope.launch { runRoot(cmd) } }
     LaunchedEffect(paths) { refreshAll() }
+
     menuFile?.let { full ->
         AlertDialog(
             onDismissRequest = { menuFile = null },
             title = { Text(full.substringAfterLast('/')) }, text = { Text(full) },
             confirmButton = { TextButton(onClick = { menuFile = null; input = ""; execFile = full }) { Text("执行") } },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { menuFile = null }) { Text("取消") }
-                }
-            },
+            dismissButton = { TextButton(onClick = { menuFile = null }) { Text("取消") } },
         )
     }
     execFile?.let { full ->
@@ -330,57 +403,157 @@ private fun Eming6Terminal(bottomInnerPadding: Dp) {
             confirmButton = {
                 TextButton(onClick = {
                     execFile = null
-                    val base = if (full.endsWith(".sh")) "sh '" + full + "'" else "'" + full + "'"
+                    val base = if (full.endsWith(".sh")) "sh " + quoted(full) else quoted(full)
                     exec(if (input.isBlank()) base else base + " " + input); input = ""
                 }) { Text("执行") }
             },
             dismissButton = { TextButton(onClick = { execFile = null }) { Text("取消") } },
         )
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (showNewFolder) {
+        AlertDialog(
+            onDismissRequest = { showNewFolder = false },
+            title = { Text("新建文件夹") },
+            text = { OutlinedTextField(value = newFolderName, onValueChange = { newFolderName = it }, singleLine = true, placeholder = { Text("文件夹名") }, modifier = Modifier.fillMaxWidth()) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = newFolderName.trim().replace("/", "").replace("'", "")
+                    showNewFolder = false; newFolderName = ""
+                    if (name.isNotBlank()) scope.launch {
+                        runRoot("mkdir -p " + quoted(paths[active] + "/" + name))
+                        refreshPane(active)
+                    }
+                }) { Text("新建") }
+            },
+            dismissButton = { TextButton(onClick = { showNewFolder = false }) { Text("取消") } },
+        )
+    }
+
+    val activeEntries = entries[active]
+    val folderCount = activeEntries.count { it.isDir }
+    val fileCount = activeEntries.count { !it.isDir }
+    val storage = remember {
+        runCatching {
+            val fs = StatFs("/sdcard")
+            val total = fs.totalBytes; val used = total - fs.availableBytes
+            String.format(Locale.US, "%.2fG/%.2fG", used / 1073741824.0, total / 1073741824.0)
+        }.getOrDefault("")
+    }
+    val displayPath = (paths[active] + "/").let { if (it.length > 32) "…" + it.takeLast(31) else it }
+
+    Column(Modifier.fillMaxSize().background(Color.White)) {
+        Spacer(Modifier.height(36.dp))
+        // 顶部深色路径栏
+        Row(
+            Modifier.fillMaxWidth().background(Color(0xFF212121)).padding(horizontal = 4.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box {
+                IconButton(onClick = { showMainMenu = true }) {
+                    Icon(Icons.Filled.Menu, "菜单", tint = Color.White)
+                }
+                DropdownMenu(expanded = showMainMenu, onDismissRequest = { showMainMenu = false }) {
+                    DropdownMenuItem(text = { Text("超级用户") }, onClick = { showMainMenu = false; onOpenSuperUser() })
+                    DropdownMenuItem(text = { Text("刷新") }, onClick = { showMainMenu = false; refreshAll() })
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(displayPath, color = Color.White, fontSize = 19.sp, maxLines = 1)
+                Text(
+                    "文件夹: $folderCount  文件: $fileCount  储存: $storage",
+                    color = Color(0xFFCCCCCC), fontSize = 12.sp, maxLines = 1,
+                )
+            }
+            Box {
+                IconButton(onClick = { showMoreMenu = true }) {
+                    Icon(Icons.Filled.MoreVert, "更多", tint = Color.White)
+                }
+                DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
+                    DropdownMenuItem(text = { Text("刷新") }, onClick = { showMoreMenu = false; refreshAll() })
+                    DropdownMenuItem(text = { Text("回到根目录") }, onClick = { showMoreMenu = false; navigate(active, roots[active]) })
+                }
+            }
+        }
+        // 双栏白底文件列表
+        Row(Modifier.weight(1f).fillMaxWidth()) {
             for (i in 0..1) {
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = CardBg),
-                    modifier = Modifier.weight(1f).fillMaxSize()
-                        .border(if (active == i) 1.dp else 0.dp, if (active == i) Red else Color.Transparent, RoundedCornerShape(14.dp))
-                        .clickable { active = i },
+                if (i == 1) Box(Modifier.width(1.dp).fillMaxSize().background(Color(0xFFDDDDDD)))
+                Column(
+                    Modifier.weight(1f).fillMaxSize()
+                        .background(if (active == i) Color.White else Color(0xFFFAFAFA))
+                        .clickable { active = i }
+                        .verticalScroll(rememberScrollState()),
                 ) {
-                    Column(Modifier.padding(8.dp)) {
-                        Text(paths[i], color = White, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
-                        Spacer(Modifier.height(6.dp))
-                        Column(Modifier.verticalScroll(rememberScrollState())) {
-                            if (paths[i] != "/sdcard" && paths[i] != "/data/adb") {
-                                Text("📁 ../", color = Gray, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().clickable {
-                                    val parent = paths[i].substringBeforeLast('/', "/sdcard")
-                                    setPath(i, if (i == 0 && !parent.startsWith("/sdcard")) "/sdcard" else if (i == 1 && !parent.startsWith("/data/adb")) "/data/adb" else parent)
-                                }.padding(vertical = 6.dp, horizontal = 4.dp))
-                            }
-                            for (name in entries[i]) {
-                                val isDir = name.endsWith("/")
-                                Text(
-                                    (if (isDir) "📁 " else if (name.endsWith(".sh")) "📜 " else "📄 ") + name,
-                                    color = if (name.endsWith(".sh")) Green else White,
-                                    fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1,
-                                    modifier = Modifier.fillMaxWidth().combinedClickable(
-                                        onClick = {
-                                            val full = if (paths[i] == "/") "/" + name.trimEnd('/') else paths[i] + "/" + name.trimEnd('/')
-                                            if (isDir) setPath(i, full) else { active = i; menuFile = full }
-                                        },
-                                        onLongClick = {
-                                            val full = if (paths[i] == "/") "/" + name.trimEnd('/') else paths[i] + "/" + name.trimEnd('/')
-                                            active = i; if (!isDir) menuFile = full
-                                        },
-                                    ).padding(vertical = 6.dp, horizontal = 4.dp),
-                                )
-                            }
-                        }
+                    if (paths[i] != roots[i]) {
+                        MtRow("..", true, "", onClick = { active = i; goParent() })
+                    }
+                    for (e in entries[i]) {
+                        val full = paths[i] + "/" + e.name
+                        MtRow(
+                            name = e.name,
+                            isDir = e.isDir,
+                            sub = mtDate(e.mtime) + if (e.isDir) "" else "  " + mtSize(e.size),
+                            onClick = {
+                                active = i
+                                if (e.isDir) navigate(i, full) else menuFile = full
+                            },
+                        )
                     }
                 }
             }
         }
-        Spacer(Modifier.height(bottomInnerPadding + 8.dp))
+        // 底部工具栏
+        Row(
+            Modifier.fillMaxWidth().background(Color.White)
+                .padding(bottom = bottomInnerPadding, top = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = { goBack() }, enabled = backStacks[active].isNotEmpty()) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "后退", tint = if (backStacks[active].isNotEmpty()) Color(0xFF333333) else Color(0xFFCCCCCC))
+            }
+            IconButton(onClick = { goForward() }, enabled = fwdStacks[active].isNotEmpty()) {
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, "前进", tint = if (fwdStacks[active].isNotEmpty()) Color(0xFF333333) else Color(0xFFCCCCCC))
+            }
+            IconButton(onClick = { newFolderName = ""; showNewFolder = true }) {
+                Icon(Icons.Filled.Add, "新建文件夹", tint = Color(0xFF333333))
+            }
+            IconButton(onClick = {
+                roots = listOf(roots[1], roots[0])
+                paths = listOf(paths[1], paths[0])
+                entries = listOf(entries[1], entries[0])
+                backStacks = listOf(backStacks[1], backStacks[0])
+                fwdStacks = listOf(fwdStacks[1], fwdStacks[0])
+            }) {
+                Icon(Icons.Filled.SwapHoriz, "交换双栏", tint = Color(0xFF333333))
+            }
+            IconButton(onClick = { goParent() }) {
+                Icon(Icons.Filled.ArrowUpward, "上级目录", tint = Color(0xFF333333))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MtRow(name: String, isDir: Boolean, sub: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onClick() }.padding(horizontal = 8.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(42.dp).clip(RoundedCornerShape(9.dp))
+                .background(if (isDir) Color(0xFF2B2B2B) else Color(0xFF607D8B)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (isDir) Icons.Filled.Folder else Icons.Filled.Description,
+                null, tint = Color.White, modifier = Modifier.size(24.dp),
+            )
+        }
+        Spacer(Modifier.width(9.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, color = Color(0xFF222222), fontSize = 15.sp, maxLines = 2)
+            if (sub.isNotBlank()) Text(sub, color = Color(0xFF888888), fontSize = 11.sp, maxLines = 1)
+        }
     }
 }

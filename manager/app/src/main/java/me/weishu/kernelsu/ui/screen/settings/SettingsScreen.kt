@@ -1,10 +1,6 @@
 package me.weishu.kernelsu.ui.screen.settings
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,13 +67,8 @@ fun SettingPager(
         CijinhanListenerOptionsPage(onBack = { showListener.value = false })
         return
     }
-    Column(Modifier.fillMaxSize()) {
-        CijinhanListenerSection(onOpen = { showListener.value = true })
-        Box(Modifier.weight(1f)) {
-            when (LocalUiMode.current) {
-                UiMode.Miuix -> SettingPagerMiuix(uiState, actions, bottomInnerPadding)
-                UiMode.Material -> SettingPagerMaterial(uiState, actions, bottomInnerPadding)
-            }
-        }
+    when (LocalUiMode.current) {
+        UiMode.Miuix -> SettingPagerMiuix(uiState, actions, bottomInnerPadding, onOpenListener = { showListener.value = true })
+        UiMode.Material -> SettingPagerMaterial(uiState, actions, bottomInnerPadding, onOpenListener = { showListener.value = true })
     }
 }

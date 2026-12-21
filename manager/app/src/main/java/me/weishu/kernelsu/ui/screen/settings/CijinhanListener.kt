@@ -79,7 +79,7 @@ private fun deployListener(context: Context, enable: Boolean, hide: Boolean, pre
 }
 
 @Composable
-fun CijinhanListenerSection(onOpen: () -> Unit = {}) {
+fun CijinhanListenerSection(onOpen: () -> Unit = {}, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("cijinhan_listener", Context.MODE_PRIVATE) }
     var enabled by remember { mutableStateOf(prefs.getBoolean("enabled", false)) }
@@ -90,7 +90,7 @@ fun CijinhanListenerSection(onOpen: () -> Unit = {}) {
     }
     // 与检查更新同卡片样式
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+        modifier.fillMaxWidth()
             .clip(RoundedCornerShape(20.dp)).background(Color(0xFF4A1F24))
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
