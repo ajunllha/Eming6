@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -65,6 +66,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import me.weishu.kernelsu.R
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -89,12 +93,14 @@ private val White = Color(0xFFF5F5F5)
 private val Gray = Color(0xFF9A9A9A)
 private val Green = Color(0xFF4ADE80)
 
-private suspend fun runRoot(cmd: String): String = withContext(Dispatchers.IO) {
+private suspend fun runRoot(cmd: String): String = runRootWithCode(cmd).first
+
+private suspend fun runRootWithCode(cmd: String): Pair<String, Int> = withContext(Dispatchers.IO) {
     try {
         val r = Shell.cmd(cmd).exec()
-        (r.out + r.err).joinToString("\n").ifBlank { "(无输出, exit=${r.code})" }
+        (r.out + r.err).joinToString("\n") to r.code
     } catch (e: Exception) {
-        "执行失败: ${e.message}"
+        "执行失败: ${e.message}" to -1
     }
 }
 
@@ -332,8 +338,12 @@ private fun Eming6Terminal(bottomInnerPadding: Dp, onOpenSuperUser: () -> Unit) 
     var backStacks by remember { mutableStateOf(listOf<List<String>>(emptyList(), emptyList())) }
     var fwdStacks by remember { mutableStateOf(listOf<List<String>>(emptyList(), emptyList())) }
     var menuFile by remember { mutableStateOf<String?>(null) }
-    var execFile by remember { mutableStateOf<String?>(null) }
-    var input by remember { mutableStateOf("") }
+    var showLog by remember { mutableStateOf(false) }
+    var logTitle by remember { mutableStateOf("") }
+    var logText by remember { mutableStateOf("") }
+    var logInput by remember { mutableStateOf("") }
+    var logRunning by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
     var showNewFolder by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
     var showMainMenu by remember { mutableStateOf(false) }
@@ -384,30 +394,79 @@ private fun Eming6Terminal(bottomInnerPadding: Dp, onOpenSuperUser: () -> Unit) 
         val parent = paths[i].substringBeforeLast('/', roots[i])
         navigate(i, if (parent.startsWith(roots[i])) parent else roots[i])
     }
-    fun exec(cmd: String) { if (cmd.isNotBlank()) scope.launch { runRoot(cmd) } }
+    fun execToLog(cmd: String) {
+        if (cmd.isBlank() || logRunning) return
+        logRunning = true
+        logText += (if (logText.isBlank()) "" else "\n") + "$ " + cmd + "\n运行中…"
+        scope.launch {
+            val (out, code) = runRootWithCode(cmd)
+            logText = logText.removeSuffix("运行中…") +
+                (if (out.isBlank()) "(无输出)" else out) + "\n[退出码 " + code + "]"
+            logRunning = false
+            refreshAll()
+        }
+    }
     LaunchedEffect(paths) { refreshAll() }
 
     menuFile?.let { full ->
         AlertDialog(
             onDismissRequest = { menuFile = null },
             title = { Text(full.substringAfterLast('/')) }, text = { Text(full) },
-            confirmButton = { TextButton(onClick = { menuFile = null; input = ""; execFile = full }) { Text("执行") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    menuFile = null
+                    logTitle = full.substringAfterLast('/')
+                    logText = ""
+                    logInput = ""
+                    showLog = true
+                    val base = if (full.endsWith(".sh")) "sh " + quoted(full) else quoted(full)
+                    execToLog(base)
+                }) { Text("执行") }
+            },
             dismissButton = { TextButton(onClick = { menuFile = null }) { Text("取消") } },
         )
     }
-    execFile?.let { full ->
+    if (showLog) {
         AlertDialog(
-            onDismissRequest = { execFile = null },
-            title = { Text("执行 " + full.substringAfterLast('/')) },
-            text = { OutlinedTextField(value = input, onValueChange = { input = it }, singleLine = true, placeholder = { Text("输入参数，可留空") }, modifier = Modifier.fillMaxWidth()) },
-            confirmButton = {
-                TextButton(onClick = {
-                    execFile = null
-                    val base = if (full.endsWith(".sh")) "sh " + quoted(full) else quoted(full)
-                    exec(if (input.isBlank()) base else base + " " + input); input = ""
-                }) { Text("执行") }
+            onDismissRequest = { showLog = false },
+            title = { Text("日志 · " + logTitle) },
+            text = {
+                Column {
+                    SelectionContainer {
+                        Text(
+                            logText.ifBlank { "运行中…" },
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 360.dp)
+                                .verticalScroll(rememberScrollState()),
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = logInput,
+                            onValueChange = { logInput = it },
+                            singleLine = true,
+                            placeholder = { Text("输入命令") },
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                val cmd = logInput.trim()
+                                logInput = ""
+                                execToLog(cmd)
+                            },
+                            enabled = !logRunning && logInput.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(containerColor = RedDark),
+                        ) { Text(if (logRunning) "运行中" else "发送") }
+                    }
+                }
             },
-            dismissButton = { TextButton(onClick = { execFile = null }) { Text("取消") } },
+            confirmButton = {
+                TextButton(onClick = { clipboard.setText(AnnotatedString(logText)) }) { Text("复制日志") }
+            },
+            dismissButton = { TextButton(onClick = { showLog = false }) { Text("关闭") } },
         )
     }
     if (showNewFolder) {
@@ -441,11 +500,14 @@ private fun Eming6Terminal(bottomInnerPadding: Dp, onOpenSuperUser: () -> Unit) 
     }
     val displayPath = (paths[active] + "/").let { if (it.length > 32) "…" + it.takeLast(31) else it }
 
-    Column(Modifier.fillMaxSize().background(Color.White)) {
+    Box(Modifier.fillMaxSize()) {
+        Image(painterResource(R.drawable.cijinhan_bg), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Box(Modifier.fillMaxSize().background(Color(0x33000000)))
+    Column(Modifier.fillMaxSize()) {
         Spacer(Modifier.height(36.dp))
         // 顶部深色路径栏
         Row(
-            Modifier.fillMaxWidth().background(Color(0xFF212121)).padding(horizontal = 4.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().background(Color(0xCC212121)).padding(horizontal = 4.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box {
@@ -480,7 +542,7 @@ private fun Eming6Terminal(bottomInnerPadding: Dp, onOpenSuperUser: () -> Unit) 
                 if (i == 1) Box(Modifier.width(1.dp).fillMaxSize().background(Color(0xFFDDDDDD)))
                 Column(
                     Modifier.weight(1f).fillMaxSize()
-                        .background(if (active == i) Color.White else Color(0xFFFAFAFA))
+                        .background(if (active == i) Color(0xB8FFFFFF) else Color(0x99FFFFFF))
                         .clickable { active = i }
                         .verticalScroll(rememberScrollState()),
                 ) {
@@ -504,7 +566,7 @@ private fun Eming6Terminal(bottomInnerPadding: Dp, onOpenSuperUser: () -> Unit) 
         }
         // 底部工具栏
         Row(
-            Modifier.fillMaxWidth().background(Color.White)
+            Modifier.fillMaxWidth().background(Color(0xB8FFFFFF))
                 .padding(bottom = bottomInnerPadding, top = 4.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
@@ -531,6 +593,7 @@ private fun Eming6Terminal(bottomInnerPadding: Dp, onOpenSuperUser: () -> Unit) 
                 Icon(Icons.Filled.ArrowUpward, "上级目录", tint = Color(0xFF333333))
             }
         }
+    }
     }
 }
 
